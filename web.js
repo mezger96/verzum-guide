@@ -29,6 +29,8 @@
         var p = String(path).split('/'), col = p[0], id = p[1];
         return {
           get: function () {
+            /* Startpreise für neue Nutzer (Kevin 08.12.): einmalig Kevins Preise, danach eigene */
+            if (col === 'shared' && id === 'prices') return fetch('startpreise.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(snap).catch(function () { return snap(null); });
             if (col !== 'profiles') return Promise.resolve(snap(null));
             return sb.from('profiles').select('data').eq('id', id).maybeSingle().then(function (r) {
               if (r.error) throw r.error;
