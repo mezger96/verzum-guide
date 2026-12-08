@@ -1,0 +1,177 @@
+/* Verzum-Guide Web-Version: ersetzt den Claude-Artifact-Speicher (window.claude.use('db'|'user'))
+   durch Supabase mit Discord-Login. Jeder schreibt nur sein eigenes Profil, angemeldete Nutzer
+   lesen alle Profile (Freunde-Seite). Ohne Anmeldung speichert der Guide nur im Browser. */
+(function () {
+  'use strict';
+  var C = window.VZ_CONFIG || {};
+  var configured = !!(C.url && C.anonKey && !/DEIN|XXXX/.test(C.url + C.anonKey) && window.supabase);
+  var sb = configured ? window.supabase.createClient(C.url, C.anonKey, {
+    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  }) : null;
+
+  var urlErr = null;
+  try {
+    var q = new URLSearchParams(location.search);
+    urlErr = q.get('error_description') || q.get('error');
+  } catch (e) {}
+
+  var sessionP = (sb ? sb.auth.getSession().then(function (r) { return r.data.session; }).catch(function () { return null; }) : Promise.resolve(null))
+    .then(function (s) {
+      if (location.search) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+      return s;
+    });
+
+  /* ---------- Speicher-Adapter (gleiche Form wie der Artifact-Speicher) ---------- */
+  function snap(d) { return { exists: !!d, data: function () { return d; } }; }
+  function mkDb(uid) {
+    return {
+      doc: function (path) {
+        var p = String(path).split('/'), col = p[0], id = p[1];
+        return {
+          get: function () {
+            if (col !== 'profiles') return Promise.resolve(snap(null));
+            return sb.from('profiles').select('data').eq('id', id).maybeSingle().then(function (r) {
+              if (r.error) throw r.error;
+              return snap(r.data ? r.data.data : null);
+            });
+          },
+          set: function (obj) {
+            if (col !== 'profiles' || id !== uid) return Promise.reject(new Error('Nur das eigene Profil ist speicherbar'));
+            return sb.from('profiles').upsert({ id: id, data: obj, updated_at: new Date().toISOString() }).then(function (r) {
+              if (r.error) throw r.error;
+            });
+          }
+        };
+      },
+      collection: function (col) {
+        return {
+          onSnapshot: function (cb, err) {
+            if (col !== 'profiles') { cb({ docs: [] }); return function () {}; }
+            var t = null, stop = false;
+            function load() {
+              sb.from('profiles').select('id,data').then(function (r) {
+                if (stop) return;
+                if (r.error) { if (err) err(r.error); return; }
+                cb({ docs: (r.data || []).map(function (x) { return { id: x.id, data: function () { return x.data || {}; } }; }) });
+              });
+            }
+            function soon() { clearTimeout(t); t = setTimeout(load, 1500); }
+            load();
+            var ch = null;
+            try {
+              ch = sb.channel('vz-profiles').on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, soon).subscribe();
+            } catch (e) {}
+            var iv = setInterval(load, 120000);
+            return function () { stop = true; clearInterval(iv); clearTimeout(t); if (ch) sb.removeChannel(ch); };
+          }
+        };
+      }
+    };
+  }
+
+  window.claude = {
+    use: function (what) {
+      return sessionP.then(function (s) {
+        if (!s) return null;
+        if (what === 'db') return mkDb(s.user.id);
+        if (what === 'user') return { id: function () { return Promise.resolve(s.user.id); } };
+        return null;
+      });
+    }
+  };
+
+  /* ---------- Sicherung (Datei) ---------- */
+  function LS(k) { try { return JSON.parse(localStorage.getItem('vz_' + k)); } catch (e) { return null; } }
+  function LSset(k, v) { try { localStorage.setItem('vz_' + k, JSON.stringify(v)); } catch (e) {} }
+
+  function currentProfile() {
+    return sessionP.then(function (s) {
+      if (!s) return null;
+      return sb.from('profiles').select('data').eq('id', s.user.id).maybeSingle().then(function (r) { return r.data ? r.data.data : null; });
+    }).catch(function () { return null; }).then(function (d) {
+      if (d) return d;
+      var p = LS('profile') || {};
+      var o = JSON.parse(JSON.stringify(p));
+      o.pr = LS('prices') || {};
+      return o;
+    });
+  }
+
+  function download() {
+    currentProfile().then(function (p) {
+      var data = { vzBackup: 1, from: 'web', date: new Date().toISOString().slice(0, 10), profile: p };
+      var blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'verzum_sicherung_' + data.date + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    });
+  }
+
+  function importFile(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      var o;
+      try { o = JSON.parse(fr.result); } catch (e) { msg('Die Datei ist keine gültige Sicherung.'); return; }
+      var p = o && o.profile ? o.profile : o;
+      if (!p || !Array.isArray(p.slots)) { msg('In der Datei steht kein Guide-Stand.'); return; }
+      if (!confirm('Deinen aktuellen Stand durch die Sicherung' + (p.name ? ' von „' + p.name + '“' : '') + ' ersetzen?')) return;
+      var pr = p.pr && typeof p.pr === 'object' ? p.pr : null;
+      var prof = JSON.parse(JSON.stringify(p)); delete prof.pr; delete prof.at;
+      LSset('profile', prof);
+      if (pr) LSset('prices', Object.assign(LS('prices') || {}, pr));
+      var opt = LS('opt') || {}; if (prof.cls) opt.cls = prof.cls; LSset('opt', opt);
+      sessionP.then(function (s) {
+        if (!s) return;
+        var d = JSON.parse(JSON.stringify(p)); d.at = Date.now();
+        return sb.from('profiles').upsert({ id: s.user.id, data: d, updated_at: new Date().toISOString() });
+      }).then(function (r) {
+        if (r && r.error) { msg('Online speichern hat nicht geklappt: ' + r.error.message); return; }
+        location.reload();
+      });
+    };
+    fr.readAsText(file);
+  }
+
+  /* ---------- Anmelde-Kasten in der Seitenleiste ---------- */
+  var box = null;
+  function msg(t) { var m = box && box.querySelector('.vzmsg'); if (m) m.textContent = t; }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  function draw(s) {
+    var meta = s && s.user && s.user.user_metadata || {};
+    var who = meta.full_name || meta.name || meta.user_name || 'Discord';
+    var h = '';
+    if (!sb) h += '<p class="vzinfo">Online-Speicher ist noch nicht eingerichtet. Dein Stand bleibt in diesem Browser.</p>';
+    else if (!s) h += '<button type="button" class="vzlogin">Mit Discord anmelden</button><p class="vzinfo">Ohne Anmeldung speichert der Guide nur in diesem Browser.</p>';
+    else h += '<p class="vzinfo">Angemeldet als <b>' + esc(who) + '</b></p><button type="button" class="vzlogout">Abmelden</button>';
+    h += '<p class="vzbak"><a href="#" class="vzdl">Sicherung speichern</a> · <a href="#" class="vzul">Sicherung laden</a></p><input type="file" accept=".json,application/json" hidden><p class="vzmsg" role="status"></p>';
+    box.innerHTML = h;
+    var b;
+    if ((b = box.querySelector('.vzlogin'))) b.onclick = function () {
+      b.disabled = true;
+      sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: location.origin + location.pathname, scopes: 'identify' } })
+        .then(function (r) { if (r.error) { b.disabled = false; msg(r.error.message); } });
+    };
+    if ((b = box.querySelector('.vzlogout'))) b.onclick = function () { sb.auth.signOut().then(function () { location.reload(); }); };
+    var inp = box.querySelector('input[type=file]');
+    box.querySelector('.vzdl').onclick = function (e) { e.preventDefault(); download(); };
+    box.querySelector('.vzul').onclick = function (e) { e.preventDefault(); inp.click(); };
+    inp.onchange = function () { if (inp.files[0]) importFile(inp.files[0]); inp.value = ''; };
+    if (urlErr) msg('Anmeldung fehlgeschlagen: ' + urlErr);
+  }
+
+  function mount() {
+    var st = document.getElementById('status');
+    if (!st || box) return;
+    var css = document.createElement('style');
+    css.textContent = '#vzacc{padding:0 0 12px;font-size:14px;color:#c9b894}#vzacc p{margin:4px 0}#vzacc button{width:100%;min-height:36px;padding:6px 10px;background:#5865f2;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer}#vzacc .vzlogout{background:transparent;color:inherit;border:1px solid currentColor;font-weight:600}#vzacc a{color:inherit}#vzacc .vzmsg:empty{display:none}#vzacc .vzmsg{color:#ef6a45}';
+    document.head.appendChild(css);
+    box = document.createElement('div');
+    box.id = 'vzacc';
+    st.parentNode.insertBefore(box, st.nextSibling);
+    sessionP.then(draw);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+})();
