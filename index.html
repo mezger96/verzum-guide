@@ -673,14 +673,14 @@ let PC={};const P=id=>(id in PC)?PC[id]:(PC[id]=eff(String(id)));
 const maxLv=it=>it.s.filter(s=>!s.c).length;
 const craftOf=it=>it.s.find(s=>s.c);
 function attemptBase(st,miss){let c=st.y;for(const [id,q] of st.m){const e=P(id);if(!e){miss.add(mname(id));continue}c+=e.v*q}return c}
-function options(it,l,miss){const st=it.s[l];const base=attemptBase(st,miss);const o=[];const seg=P('segen');if(!seg)miss.add('Segensschriftrolle');
+function options(it,l,miss){const st=it.s[l];const base=attemptBase(st,miss);const o=[];if(l<=3&&it.cat!=='talisman'&&st.m&&st.m.length){const k=P('krieg');if(k)return {o:[{k:'Schriftrolle des Krieges',c:base+k.v,p:1,drop:false,forced:1}],G:base+k.v,N:0,base}}const seg=P('segen');if(!seg)miss.add('Segensschriftrolle');
  if(seg)o.push({k:'Segensschriftrolle',c:base+seg.v,p:st.p/100,drop:true});
  if(it.cat!=='talisman'){
   const t=it.lv<=75?'edle':'magic',e=P(t);if(e)o.push({k:it.lv<=75?'Edle Schriftrolle':'Magischer Stein',c:base+e.v,p:Math.min(1,(st.p+4)/100),drop:false});else miss.add(PN[t]);
   if(l<=3){const k=P('krieg');if(k)o.push({k:'Schriftrolle des Krieges',c:base+k.v,p:1,drop:false})}
   const hb=P('handbuch'),hbb=parseFloat(opt.hbBonus);if(hb&&!isNaN(hbb))o.push({k:'Schmiede-Handbuch',c:base+hb.v,p:Math.min(1,(st.p+hbb)/100),drop:true});}
  return {o,G:base+(seg?seg.v:0),N:it.cat==='talisman'?0:(st.b||0),base}}
-function solve(it,l,Dc,miss,only){const {o:all,G,N,base}=options(it,l,miss);const o=only?all.filter(x=>only(x)):all;if(!o.length)return null;
+function solve(it,l,Dc,miss,only){const {o:all,G,N,base}=options(it,l,miss);const o=only?all.filter(x=>x.forced||only(x)):all;if(!o.length)return null;
  const pol=[];if(N===0){let b=null;for(const x of o){if(x.p<=0)continue;const v=(x.c+(1-x.p)*(x.drop?Dc:0))/x.p;if(!b||v<b.v)b={v,x}}return b?{V:[b.v],pol:[b.x],N,base}:null}
  const V=new Array(N+1);let xv=0;
  for(let it2=0;it2<5000;it2++){V[N]=G;for(let f=N-1;f>=0;f--){let b=Infinity,bx=null;for(const x of o){const nx=x.drop?Dc+xv:V[f+1];const v=x.c+(1-x.p)*nx;if(v<b){b=v;bx=x}}V[f]=b;pol[f]=bx}
@@ -1586,7 +1586,7 @@ views.regeln=()=>`<div class="card"><h2>Uppregeln auf Verzum</h2><div class="scr
 <tr><td>Schmiede-Handbuch</td><td>Wiki-Chance + 10 %-Punkte</td><td>eine Stufe zurück, Pity weg</td><td>optional</td></tr>
 <tr><td>Edle Schriftrolle</td><td>Wiki-Chance + 4 %-Punkte</td><td>Stufe bleibt, Pity zählt weiter</td><td>Items bis einschließlich Level 75</td></tr>
 <tr><td>Magischer Stein</td><td>Wiki-Chance + 4 %-Punkte</td><td>Stufe bleibt, Pity zählt weiter</td><td>Items über Level 75</td></tr>
-<tr><td>Schriftrolle des Krieges</td><td>100 %</td><td>–</td><td>alle Items von +0 bis +4</td></tr></tbody></table></div>
+<tr><td>Schriftrolle des Krieges</td><td>100 %</td><td>–</td><td>alle Items von +0 bis +4; bei Items mit Upp-Material (z. B. Seelenkristall, Glutseele) rechnet der Guide +0→+4 immer damit</td></tr></tbody></table></div>
 <ul><li><b>Pity N</b>: N Fehlversuche sind möglich, der nächste Versuch klappt sicher. Der sichere Versuch läuft mit normaler Segensschriftrolle, Yang und alle Materialien werden trotzdem verbraucht.</li>
 <li>Pity-Werte je Stufe stammen aus dem Wiki-Tooltip („Fehlversuche für den Verzum-Segen“) des Items auf der Zielstufe, z. B. Grollschwert +7: 2, +8: 2, +9: 3.</li>
 <li><b>Umwandlung</b> +9 → nächstes Item +0: 100 %, normale Segensschriftrolle, dazu Yang, Gaya und Craft-Materialien aus dem Wiki.</li>
