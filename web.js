@@ -117,6 +117,10 @@
       var o;
       try { o = JSON.parse(fr.result); } catch (e) { msg('Die Datei ist keine gültige Sicherung.'); return; }
       var p = o && o.profile ? o.profile : o;
+      if (p && !Array.isArray(p.slots) && p.pr && typeof p.pr === 'object') {
+        if (confirm('Nur die Marktpreise aus der Datei übernehmen? Dein Stand bleibt.')) applyPrices(p.pr);
+        return;
+      }
       if (!p || !Array.isArray(p.slots)) { msg('In der Datei steht kein Guide-Stand.'); return; }
       if (!confirm('Deinen aktuellen Stand durch die Sicherung' + (p.name ? ' von „' + p.name + '“' : '') + ' ersetzen?')) return;
       var pr = p.pr && typeof p.pr === 'object' ? p.pr : null;
@@ -145,6 +149,28 @@
     fr.readAsText(file);
   }
 
+  /* Nur Marktpreise übernehmen (z. B. Kevins Startpreise), Stand bleibt */
+  function applyPrices(pr) {
+    sessionP.then(function (s) {
+      if (!s) { LSset('prices', Object.assign(LS('prices') || {}, pr)); return null; }
+      return sb.from('profiles').select('data').eq('id', s.user.id).maybeSingle().then(function (r) {
+        var d = (r.data && r.data.data) || JSON.parse(JSON.stringify(LS('profile') || { name: '', cls: 'warrior', slots: [] }));
+        d.pr = Object.assign({}, d.pr || LS('prices') || {}, pr); d.at = Date.now();
+        LSset('prices', d.pr);
+        return sb.from('profiles').upsert({ id: s.user.id, data: d, updated_at: new Date().toISOString() });
+      });
+    }).then(function (r) {
+      if (r && r.error) { msg('Online speichern hat nicht geklappt: ' + r.error.message); return; }
+      location.reload();
+    });
+  }
+  function startPrices() {
+    fetch('startpreise.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.p) return;
+      if (confirm('Deine Marktpreise durch die Startpreise' + (j.von ? ' von ' + j.von : '') + (j.stand ? ' (Stand ' + j.stand + ')' : '') + ' ersetzen?\nDein Stand (Ausrüstung usw.) bleibt unverändert.')) applyPrices(j.p);
+    }).catch(function () { msg('Startpreise konnten nicht geladen werden.'); });
+  }
+
   /* ---------- Anmelde-Kasten in der Seitenleiste ---------- */
   var box = null;
   function msg(t) { var m = box && box.querySelector('.vzmsg'); if (m) m.textContent = t; }
@@ -157,7 +183,7 @@
     if (!sb) h += '<p class="vzinfo">Online-Speicher ist noch nicht eingerichtet. Dein Stand bleibt in diesem Browser.</p>';
     else if (!s) h += '<button type="button" class="vzlogin">Mit Discord anmelden</button><p class="vzinfo">Ohne Anmeldung speichert der Guide nur in diesem Browser.</p>';
     else h += '<p class="vzinfo">Angemeldet als <b>' + esc(who) + '</b></p><button type="button" class="vzlogout">Abmelden</button>';
-    h += '<p class="vzbak"><a href="#" class="vzdl">Sicherung speichern</a> · <a href="#" class="vzul">Sicherung laden</a></p><input type="file" accept=".json,application/json" hidden><p class="vzmsg" role="status"></p>';
+    h += '<p class="vzbak"><a href="#" class="vzdl">Sicherung speichern</a> · <a href="#" class="vzul">Sicherung laden</a></p><p class="vzbak"><a href="#" class="vzsp">Startpreise übernehmen</a></p><input type="file" accept=".json,application/json" hidden><p class="vzmsg" role="status"></p>';
     box.innerHTML = h;
     var b;
     if ((b = box.querySelector('.vzlogin'))) b.onclick = function () { login(b); };
@@ -165,6 +191,7 @@
     var inp = box.querySelector('input[type=file]');
     box.querySelector('.vzdl').onclick = function (e) { e.preventDefault(); download(); };
     box.querySelector('.vzul').onclick = function (e) { e.preventDefault(); inp.click(); };
+    box.querySelector('.vzsp').onclick = function (e) { e.preventDefault(); startPrices(); };
     inp.onchange = function () { if (inp.files[0]) importFile(inp.files[0]); inp.value = ''; };
     if (urlErr) msg('Anmeldung fehlgeschlagen: ' + urlErr);
   }
