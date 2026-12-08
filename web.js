@@ -118,14 +118,23 @@
       if (!p || !Array.isArray(p.slots)) { msg('In der Datei steht kein Guide-Stand.'); return; }
       if (!confirm('Deinen aktuellen Stand durch die Sicherung' + (p.name ? ' von „' + p.name + '“' : '') + ' ersetzen?')) return;
       var pr = p.pr && typeof p.pr === 'object' ? p.pr : null;
+      /* Preise nicht stillschweigend überschreiben (Kevin 08.12.): extra fragen */
+      var takePr = pr && confirm('Auch die Marktpreise aus der Sicherung übernehmen?\n\nOK = Preise aus der Datei\nAbbrechen = deine jetzigen Preise behalten');
       var prof = JSON.parse(JSON.stringify(p)); delete prof.pr; delete prof.at;
       LSset('profile', prof);
-      if (pr) LSset('prices', Object.assign(LS('prices') || {}, pr));
       var opt = LS('opt') || {}; if (prof.cls) opt.cls = prof.cls; LSset('opt', opt);
       sessionP.then(function (s) {
-        if (!s) return;
-        var d = JSON.parse(JSON.stringify(p)); d.at = Date.now();
-        return sb.from('profiles').upsert({ id: s.user.id, data: d, updated_at: new Date().toISOString() });
+        var curP = Promise.resolve(LS('prices') || {});
+        if (s) curP = sb.from('profiles').select('data').eq('id', s.user.id).maybeSingle().then(function (r) {
+          var od = r.data && r.data.data; return (od && od.pr) || LS('prices') || {};
+        });
+        return curP.then(function (cur) {
+          var np = takePr ? Object.assign({}, cur, pr) : Object.assign({}, pr || {}, cur);
+          LSset('prices', np);
+          if (!s) return;
+          var d = JSON.parse(JSON.stringify(p)); d.pr = np; d.at = Date.now();
+          return sb.from('profiles').upsert({ id: s.user.id, data: d, updated_at: new Date().toISOString() });
+        });
       }).then(function (r) {
         if (r && r.error) { msg('Online speichern hat nicht geklappt: ' + r.error.message); return; }
         location.reload();
