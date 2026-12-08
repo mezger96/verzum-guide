@@ -167,7 +167,7 @@
     box = document.createElement('div');
     box.id = 'vzacc';
     st.parentNode.insertBefore(box, st.nextSibling);
-    sessionP.then(function (s) { draw(s); watchGate(s); });
+    sessionP.then(function (s) { draw(s); if (sb && !s) lock(); else watchGate(s); });
   }
 
   /* Start-Dialog (Klassenwahl): Anmeldung/Sicherung auch dort anbieten, damit bestehende Spieler
@@ -176,6 +176,29 @@
     if (btn) btn.disabled = true;
     sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: location.origin + location.pathname, scopes: 'identify' } })
       .then(function (r) { if (r.error) { if (btn) btn.disabled = false; msg(r.error.message); } });
+  }
+  /* Login-Pflicht (Kevin 08.12.): ohne Discord-Anmeldung nur der Anmeldebildschirm */
+  function lock() {
+    var css = document.createElement('style');
+    css.textContent = 'body.vzlocked #app,body.vzlocked #cgate,body.vzlocked #kfab,body.vzlocked #bgart~#navbg{display:none!important}body.vzlocked{overflow:hidden}' +
+      '#vzlock{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#3a2a16,#15110c 70%);color:#efe5d2;font:16px/1.5 "Source Sans 3",system-ui,sans-serif}' +
+      '#vzlock .vzlbox{max-width:420px;width:100%;text-align:center;background:#1f1912;border:2px solid #e0ad4a;border-radius:14px;padding:32px 26px;box-shadow:0 10px 40px #000a}' +
+      '#vzlock h1{font-family:Cinzel,Georgia,serif;color:#e0ad4a;font-size:28px;margin:6px 0 4px}#vzlock .vzls{letter-spacing:.2em;font-size:12px;color:#b3a283;text-transform:uppercase}' +
+      '#vzlock p{color:#c9b894;margin:16px 0}#vzlock button{width:100%;min-height:48px;font:inherit;font-weight:700;font-size:17px;background:#5865f2;color:#fff;border:0;border-radius:10px;cursor:pointer}' +
+      '#vzlock button:disabled{opacity:.6}#vzlock .vzlerr{color:#ef6a45;font-size:14px}#vzlock .vzlsm{font-size:13px;color:#8f8068;margin-bottom:0}';
+    document.head.appendChild(css);
+    document.body.classList.add('vzlocked');
+    var d = document.createElement('div');
+    d.id = 'vzlock';
+    d.innerHTML = '<div class="vzlbox" role="dialog" aria-modal="true" aria-labelledby="vzlt"><div style="font-size:34px">⚔</div><h1 id="vzlt">Verzum</h1><div class="vzls">Upgrade-Guide</div>' +
+      '<p>Melde dich mit deinem Discord-Konto an. Dein Stand und deine Marktpreise werden dann für dich gespeichert, und du siehst den Fortschritt deiner Freunde.</p>' +
+      '<button type="button">Mit Discord anmelden</button>' +
+      (urlErr ? '<p class="vzlerr">Anmeldung fehlgeschlagen: ' + esc(urlErr) + '</p>' : '') +
+      '<p class="vzlsm">Der Guide sieht nur dein Discord-Profil, keine Nachrichten und keine Server.</p></div>';
+    document.body.appendChild(d);
+    var b = d.querySelector('button');
+    b.onclick = function () { login(b); };
+    b.focus();
   }
   function watchGate(s) {
     function add() {
