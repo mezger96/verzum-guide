@@ -149,11 +149,7 @@
     h += '<p class="vzbak"><a href="#" class="vzdl">Sicherung speichern</a> · <a href="#" class="vzul">Sicherung laden</a></p><input type="file" accept=".json,application/json" hidden><p class="vzmsg" role="status"></p>';
     box.innerHTML = h;
     var b;
-    if ((b = box.querySelector('.vzlogin'))) b.onclick = function () {
-      b.disabled = true;
-      sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: location.origin + location.pathname, scopes: 'identify' } })
-        .then(function (r) { if (r.error) { b.disabled = false; msg(r.error.message); } });
-    };
+    if ((b = box.querySelector('.vzlogin'))) b.onclick = function () { login(b); };
     if ((b = box.querySelector('.vzlogout'))) b.onclick = function () { sb.auth.signOut().then(function () { location.reload(); }); };
     var inp = box.querySelector('input[type=file]');
     box.querySelector('.vzdl').onclick = function (e) { e.preventDefault(); download(); };
@@ -166,12 +162,36 @@
     var st = document.getElementById('status');
     if (!st || box) return;
     var css = document.createElement('style');
-    css.textContent = '#vzacc{padding:0 0 12px;font-size:14px;color:#c9b894}#vzacc p{margin:4px 0}#vzacc button{width:100%;min-height:36px;padding:6px 10px;background:#5865f2;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer}#vzacc .vzlogout{background:transparent;color:inherit;border:1px solid currentColor;font-weight:600}#vzacc a{color:inherit}#vzacc .vzmsg:empty{display:none}#vzacc .vzmsg{color:#ef6a45}';
+    css.textContent = '#vzacc{padding:0 0 12px;font-size:14px;color:#c9b894}#vzacc p{margin:4px 0}#vzacc button{width:100%;min-height:36px;padding:6px 10px;background:#5865f2;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer}#vzacc .vzlogout{background:transparent;color:inherit;border:1px solid currentColor;font-weight:600}#vzacc a{color:inherit}#vzacc .vzmsg:empty{display:none}#vzacc .vzmsg{color:#ef6a45}.vzgate{margin-top:10px;font-size:14px}.vzgate p{margin:6px 0}.vzgate button{min-height:32px;padding:4px 12px;background:#5865f2;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer;margin-left:6px}.vzgate a{color:inherit}';
     document.head.appendChild(css);
     box = document.createElement('div');
     box.id = 'vzacc';
     st.parentNode.insertBefore(box, st.nextSibling);
-    sessionP.then(draw);
+    sessionP.then(function (s) { draw(s); watchGate(s); });
+  }
+
+  /* Start-Dialog (Klassenwahl): Anmeldung/Sicherung auch dort anbieten, damit bestehende Spieler
+     ihren Stand laden können, statt neu anzufangen. */
+  function login(btn) {
+    if (btn) btn.disabled = true;
+    sb.auth.signInWithOAuth({ provider: 'discord', options: { redirectTo: location.origin + location.pathname, scopes: 'identify' } })
+      .then(function (r) { if (r.error) { if (btn) btn.disabled = false; msg(r.error.message); } });
+  }
+  function watchGate(s) {
+    function add() {
+      var f = document.querySelector('#cgate .cgf');
+      if (!f || f.querySelector('.vzgate')) return;
+      var d = document.createElement('div');
+      d.className = 'vzgate';
+      d.innerHTML = (sb && !s
+        ? '<p>Schon einen Stand gespeichert? <button type="button" class="vzgl">Mit Discord anmelden</button></p>'
+        : '') + '<p><a href="#" class="vzgu">Sicherungsdatei laden</a></p>';
+      f.appendChild(d);
+      var b = d.querySelector('.vzgl'); if (b) b.onclick = function () { login(b); };
+      d.querySelector('.vzgu').onclick = function (e) { e.preventDefault(); var i = box && box.querySelector('input[type=file]'); if (i) i.click(); };
+    }
+    add();
+    new MutationObserver(add).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();
